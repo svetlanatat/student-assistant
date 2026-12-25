@@ -45,6 +45,6 @@ def get_weak_topics(student_id, threshold=0.6):
             weak[comp] = weak.get(comp, 0) + 1
     return sorted(weak.items(), key=lambda x: -x[1])
 
-if name == "main":
+if __name__ == "__main__":
     init_db()
     print("DB initialized")

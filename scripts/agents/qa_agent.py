@@ -1,13 +1,8 @@
-import os
-from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain.chains import RetrievalQA
-from langchain_openai import ChatOpenAI
-
-load_dotenv()
+from agents.ollama_client import OllamaLLM
 
 MATERIALS_DIR = "data/materials"
 PERSIST_DIR = "data/chroma"
@@ -22,22 +17,13 @@ def build_index():
     vectordb.persist()
     return vectordb
 
-def get_qa_chain():
+def answer_question(question):
     embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
     vectordb = Chroma(persist_directory=PERSIST_DIR, embedding_function=embeddings)
-    retriever = vectordb.as_retriever(search_kwargs={"k": 4})
-    llm = ChatOpenAI(
-        model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-        api_key=os.getenv("OPENAI_API_KEY"),
-        temperature=0.2
-    )
-    return RetrievalQA.from_chain_type(
-        llm=llm, chain_type="stuff", retriever=retriever,
-        return_source_documents=True
-    )
-
-def answer_question(question):
-    qa = get_qa_chain()
-    result = qa({"query": question})
-    sources = [d.metadata.get("source", "") for d in result.get("source_documents", [])]
-    return result["result"], list(set(sources))
+    docs = vectordb.similarity_search(question, k=4)
+    context = "\n\n".join(d.page_content for d in docs)
+    prompt = f"Ответь на вопрос, опираясь на материалы:\n{context}\n\nВопрос: {question}"
+    llm = OllamaLLM(temperature=0.2)
+    response = llm.invoke(prompt)
+    sources = list({d.metadata.get("source", "") for d in docs})
+    return response.content, sources
